@@ -4,9 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.SystemClock
-import android.view.KeyEvent as AndroidKeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -18,12 +15,9 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +26,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AdsClick
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
@@ -61,7 +53,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -69,31 +60,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
@@ -103,57 +85,196 @@ import com.example.ui.components.UrlInputDialog
 import com.example.ui.components.isAndroidTv
 import com.example.ui.components.tvFocusableCard
 import com.example.ui.theme.LiveEmerald
-import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
-private const val TV_FOCUS_INJECTION_JS = """
+private const val TV_SPATIAL_NAV_JS = """
 (function() {
-  if (window.__omnitvFocusInjected) return;
-  window.__omnitvFocusInjected = true;
+  if (window.__omnitvSpatialNavReady) {
+    if (window.__omnitvEnhanceTargets) window.__omnitvEnhanceTargets();
+    return;
+  }
+  window.__omnitvSpatialNavReady = true;
+
   var style = document.createElement('style');
   style.id = 'omnitv-tv-focus-style';
-  style.textContent = '*:focus, *:focus-visible { outline: 3px solid #22d3ee !important; outline-offset: 2px !important; }';
+  style.textContent = [
+    '*:focus, *:focus-visible {',
+    '  outline: 3px solid #22d3ee !important;',
+    '  outline-offset: 2px !important;',
+    '  box-shadow: 0 0 0 5px rgba(34, 211, 238, 0.32) !important;',
+    '  border-radius: 6px;',
+    '}'
+  ].join('\n');
   (document.head || document.documentElement).appendChild(style);
 
-  function enhanceTargets() {
-    var selector = 'a, button, [role="button"], [role="tab"], [role="menuitem"], [role="link"], [onclick], input, select, textarea, summary';
-    var nodes = document.querySelectorAll(selector);
+  var TARGET_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    '[role="button"]',
+    '[role="tab"]',
+    '[role="menuitem"]',
+    '[role="link"]',
+    '[role="option"]',
+    '[onclick]',
+    'input:not([type="hidden"]):not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    'summary',
+    '[tabindex]:not([tabindex="-1"])',
+    '[class*="channel"]',
+    '[class*="favorite"]',
+    '[class*="fav"]',
+    '[class*="card"]',
+    '[class*="tile"]',
+    '[class*="stream"]',
+    '[class*="btn"]',
+    '[class*="play"]'
+  ].join(',');
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    var rect = el.getBoundingClientRect();
+    return rect.width >= 4 && rect.height >= 4;
+  }
+
+  function enhanceTargets(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    var nodes = scope.querySelectorAll(TARGET_SELECTOR);
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
-      if (!el.hasAttribute('tabindex') && el.tagName !== 'A' && el.tagName !== 'BUTTON' && el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA') {
-        el.setAttribute('tabindex', '0');
-      }
-    }
-    var allDivs = document.querySelectorAll('div, li, span, article, section');
-    for (var j = 0; j < allDivs.length; j++) {
-      var node = allDivs[j];
-      if (!node.hasAttribute('tabindex')) {
-        var cs = window.getComputedStyle(node);
-        if (cs && cs.cursor === 'pointer') {
-          node.setAttribute('tabindex', '0');
-        }
-      }
+      if (el.hasAttribute('tabindex')) continue;
+      var tag = el.tagName;
+      if (tag === 'A' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') continue;
+      if (el.closest('a[href], button')) continue;
+      el.setAttribute('tabindex', '0');
     }
   }
 
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Enter' || e.key === ' ') {
-      var active = document.activeElement;
-      if (active && active !== document.body && active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA') {
-        active.click();
+  window.__omnitvEnhanceTargets = enhanceTargets;
+  enhanceTargets(document);
+
+  var scanPending = false;
+  var observer = new MutationObserver(function(mutations) {
+    var hasAdditions = false;
+    for (var i = 0; i < mutations.length; i++) {
+      if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
+        hasAdditions = true;
+        break;
       }
     }
-  });
-
-  enhanceTargets();
-  var timer = null;
-  var observer = new MutationObserver(function() {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(enhanceTargets, 250);
+    if (!hasAdditions || scanPending) return;
+    scanPending = true;
+    requestAnimationFrame(function() {
+      scanPending = false;
+      enhanceTargets(document);
+    });
   });
   if (document.body) {
     observer.observe(document.body, { childList: true, subtree: true });
   }
+
+  function getFocusableList() {
+    var raw = document.querySelectorAll(TARGET_SELECTOR);
+    var result = [];
+    for (var i = 0; i < raw.length; i++) {
+      var el = raw[i];
+      if (!isVisible(el)) continue;
+      if (el.parentElement && el.parentElement.closest('a[href], button') && el.tagName !== 'BUTTON' && el.tagName !== 'A') continue;
+      result.push(el);
+    }
+    return result;
+  }
+
+  function findNextInDirection(current, dir) {
+    var list = getFocusableList();
+    if (!list.length) return null;
+    if (!current || current === document.body || current === document.documentElement) {
+      return list[0];
+    }
+
+    var cr = current.getBoundingClientRect();
+    var cx = cr.left + cr.width / 2;
+    var cy = cr.top + cr.height / 2;
+    var best = null;
+    var bestScore = Infinity;
+
+    for (var i = 0; i < list.length; i++) {
+      var cand = list[i];
+      if (cand === current) continue;
+      var r = cand.getBoundingClientRect();
+      var x = r.left + r.width / 2;
+      var y = r.top + r.height / 2;
+      var dx = x - cx;
+      var dy = y - cy;
+
+      var valid = false;
+      var primary = 0;
+      var secondary = 0;
+
+      if (dir === 'ArrowDown') {
+        valid = dy > 6;
+        primary = dy;
+        secondary = Math.abs(dx) * 2.2;
+      } else if (dir === 'ArrowUp') {
+        valid = dy < -6;
+        primary = -dy;
+        secondary = Math.abs(dx) * 2.2;
+      } else if (dir === 'ArrowRight') {
+        valid = dx > 6 && Math.abs(dy) < Math.max(cr.height, r.height) * 1.4;
+        primary = dx;
+        secondary = Math.abs(dy) * 3.0;
+      } else if (dir === 'ArrowLeft') {
+        valid = dx < -6 && Math.abs(dy) < Math.max(cr.height, r.height) * 1.4;
+        primary = -dx;
+        secondary = Math.abs(dy) * 3.0;
+      }
+
+      if (!valid) continue;
+      var score = primary + secondary;
+      if (score < bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    return best;
+  }
+
+  document.addEventListener('keydown', function(e) {
+    var key = e.key;
+    var active = document.activeElement;
+    var isTextInput = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && active.type !== 'button' && active.type !== 'submit';
+
+    if (key === 'Enter' || key === ' ' || e.keyCode === 23) {
+      if (!isTextInput && active && active !== document.body && active !== document.documentElement) {
+        e.preventDefault();
+        active.click();
+        return;
+      }
+    }
+
+    if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') {
+      if (isTextInput && (key === 'ArrowLeft' || key === 'ArrowRight')) return;
+
+      var next = findNextInDirection(active, key);
+      if (next) {
+        e.preventDefault();
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return;
+      }
+
+      // Smoothly scroll page if user presses Down/Up and more scrollable content exists
+      if (key === 'ArrowDown') {
+        var maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        if (window.scrollY < maxScroll - 4) {
+          e.preventDefault();
+          window.scrollBy(0, 220);
+        }
+      } else if (key === 'ArrowUp' && window.scrollY > 4) {
+        e.preventDefault();
+        window.scrollBy(0, -220);
+      }
+    }
+  }, true);
 })();
 """
 
@@ -187,28 +308,7 @@ fun PortalScreen(
     var lastReloadNonce by remember { mutableIntStateOf(-1) }
     var lastDesktopMode by remember { mutableStateOf(uiState.desktopMode) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    var tvCursorEnabled by remember(isTv) { mutableStateOf(isTv) }
-    var cursorInitialized by remember { mutableStateOf(false) }
-    var cursorX by remember { mutableFloatStateOf(0f) }
-    var cursorY by remember { mutableFloatStateOf(0f) }
-    var cursorClickPulse by remember { mutableStateOf(false) }
-    var containerWidthPx by remember { mutableFloatStateOf(0f) }
-    var containerHeightPx by remember { mutableFloatStateOf(0f) }
-    val webAreaFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(cursorClickPulse) {
-        if (cursorClickPulse) {
-            delay(180)
-            cursorClickPulse = false
-        }
-    }
-
-    LaunchedEffect(tvCursorEnabled, portal.hasError) {
-        if (tvCursorEnabled && !portal.hasError) {
-            runCatching { webAreaFocusRequester.requestFocus() }
-        }
-    }
+    var initialTvFocusGiven by remember { mutableStateOf(false) }
 
     // Handle fullscreen HTML5 video back press first
     BackHandler(enabled = fullscreenView != null) {
@@ -217,73 +317,9 @@ fun PortalScreen(
         fullscreenCallback = null
     }
 
-    // Exit TV cursor mode first on Back so user can reach top bar / NavigationRail
-    BackHandler(enabled = fullscreenView == null && tvCursorEnabled && !portal.hasError) {
-        tvCursorEnabled = false
-    }
-
     // Handle WebView back navigation
-    BackHandler(enabled = fullscreenView == null && !tvCursorEnabled && portal.canGoBack) {
+    BackHandler(enabled = fullscreenView == null && portal.canGoBack) {
         webViewRef?.goBack()
-    }
-
-    val handleCursorKey = rememberUpdatedState<(AndroidKeyEvent) -> Boolean> { nativeEvent ->
-        if (!tvCursorEnabled || portal.hasError) {
-            false
-        } else {
-            val maxW = containerWidthPx
-            val maxH = containerHeightPx
-            if (maxW <= 0f || maxH <= 0f) {
-                false
-            } else if (nativeEvent.action == AndroidKeyEvent.ACTION_DOWN) {
-                val step = if (nativeEvent.repeatCount > 0) 42f else 22f
-                when (nativeEvent.keyCode) {
-                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
-                        cursorY = (cursorY - step).coerceIn(8f, (maxH - 8f).coerceAtLeast(8f))
-                        if (cursorY < 72f) webViewRef?.scrollBy(0, -64)
-                        true
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                        cursorY = (cursorY + step).coerceIn(8f, (maxH - 8f).coerceAtLeast(8f))
-                        if (cursorY > maxH - 72f) webViewRef?.scrollBy(0, 64)
-                        true
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
-                        cursorX = (cursorX - step).coerceIn(8f, (maxW - 8f).coerceAtLeast(8f))
-                        if (cursorX < 48f) webViewRef?.scrollBy(-48, 0)
-                        true
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        cursorX = (cursorX + step).coerceIn(8f, (maxW - 8f).coerceAtLeast(8f))
-                        if (cursorX > maxW - 48f) webViewRef?.scrollBy(48, 0)
-                        true
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
-                    AndroidKeyEvent.KEYCODE_ENTER,
-                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        if (nativeEvent.repeatCount == 0) {
-                            cursorClickPulse = true
-                            dispatchTouchTap(webViewRef, cursorX, cursorY)
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            } else if (nativeEvent.action == AndroidKeyEvent.ACTION_UP) {
-                when (nativeEvent.keyCode) {
-                    AndroidKeyEvent.KEYCODE_DPAD_UP,
-                    AndroidKeyEvent.KEYCODE_DPAD_DOWN,
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT,
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
-                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
-                    AndroidKeyEvent.KEYCODE_ENTER,
-                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> true
-                    else -> false
-                }
-            } else {
-                false
-            }
-        }
     }
 
     val bookmarkedMsg = stringResource(R.string.portal_bookmarked_toast)
@@ -330,7 +366,7 @@ fun PortalScreen(
                                 )
                             }
 
-                            // Address & Live Status Pill (with crisp TV focus outline)
+                            // Address & Live Status Pill
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
@@ -376,26 +412,6 @@ fun PortalScreen(
                             }
 
                             IconButton(
-                                onClick = { tvCursorEnabled = !tvCursorEnabled },
-                                colors = if (tvCursorEnabled) {
-                                    IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.primary,
-                                    )
-                                } else {
-                                    IconButtonDefaults.iconButtonColors()
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("portal_tv_cursor_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AdsClick,
-                                    contentDescription = stringResource(R.string.portal_cd_tv_cursor),
-                                )
-                            }
-
-                            IconButton(
                                 onClick = {
                                     if (portal.isLoading) {
                                         webViewRef?.stopLoading()
@@ -431,24 +447,6 @@ fun PortalScreen(
                                     expanded = showMenu,
                                     onDismissRequest = { showMenu = false },
                                 ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (tvCursorEnabled) {
-                                                    "TV Remote Cursor: On"
-                                                } else {
-                                                    "TV Remote Cursor: Off"
-                                                }
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Filled.AdsClick, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            tvCursorEnabled = !tvCursorEnabled
-                                        },
-                                    )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.portal_cd_bookmark)) },
                                         leadingIcon = {
@@ -548,28 +546,7 @@ fun PortalScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        containerWidthPx = size.width.toFloat()
-                        containerHeightPx = size.height.toFloat()
-                        if (!cursorInitialized && containerWidthPx > 0f && containerHeightPx > 0f) {
-                            cursorX = containerWidthPx * 0.5f
-                            cursorY = containerHeightPx * 0.45f
-                            cursorInitialized = true
-                        }
-                    }
-                    .focusRequester(webAreaFocusRequester)
-                    .then(
-                        if (tvCursorEnabled && !portal.hasError) {
-                            Modifier.focusable()
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .onPreviewKeyEvent { event ->
-                        handleCursorKey.value(event.nativeKeyEvent)
-                    }
             ) {
-
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
@@ -580,12 +557,11 @@ fun PortalScreen(
                             isFocusable = true
                             isFocusableInTouchMode = true
                             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-                            setOnKeyListener { _, _, keyEvent ->
-                                handleCursorKey.value(keyEvent)
-                            }
                             settings.apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
+                                databaseEnabled = true
+                                cacheMode = WebSettings.LOAD_DEFAULT
                                 mediaPlaybackRequiresUserGesture = false
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
@@ -605,7 +581,11 @@ fun PortalScreen(
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
-                                    view?.evaluateJavascript(TV_FOCUS_INJECTION_JS, null)
+                                    view?.evaluateJavascript(TV_SPATIAL_NAV_JS, null)
+                                    if (isTv && !initialTvFocusGiven && !portal.hasError) {
+                                        initialTvFocusGiven = true
+                                        view?.requestFocus()
+                                    }
                                     onPageFinished(
                                         url,
                                         view?.canGoBack() == true,
@@ -700,78 +680,6 @@ fun PortalScreen(
                         .testTag("portal_webview"),
                 )
 
-                // Virtual TV Pointer Overlay
-                if (tvCursorEnabled && !portal.hasError && cursorInitialized) {
-                    val animatedX by animateFloatAsState(
-                        targetValue = cursorX,
-                        animationSpec = tween(durationMillis = 55),
-                        label = "tv_cursor_x",
-                    )
-                    val animatedY by animateFloatAsState(
-                        targetValue = cursorY,
-                        animationSpec = tween(durationMillis = 55),
-                        label = "tv_cursor_y",
-                    )
-                    val pointerSize = if (cursorClickPulse) 34.dp else 26.dp
-                    val halfPointerPx = with(LocalDensity.current) { (pointerSize / 2).toPx() }
-
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (animatedX - halfPointerPx).roundToInt(),
-                                    (animatedY - halfPointerPx).roundToInt(),
-                                )
-                            }
-                            .size(pointerSize)
-                            .clip(CircleShape)
-                            .background(
-                                if (cursorClickPulse) {
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
-                                } else {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-                                }
-                            )
-                            .border(
-                                width = 2.5.dp,
-                                color = if (cursorClickPulse) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                shape = CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                    }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 12.dp)
-                            .border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outline,
-                                shape = RoundedCornerShape(999.dp),
-                            ),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.portal_tv_cursor_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-
                 // Polished Native Fallback Overlay when portal domain is offline / unreachable
                 if (portal.hasError) {
                     PortalOfflineFallback(
@@ -846,17 +754,6 @@ fun PortalScreen(
             },
         )
     }
-}
-
-private fun dispatchTouchTap(webView: WebView?, x: Float, y: Float) {
-    val target = webView ?: return
-    val downTime = SystemClock.uptimeMillis()
-    val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
-    val upEvent = MotionEvent.obtain(downTime, downTime + 45L, MotionEvent.ACTION_UP, x, y, 0)
-    target.dispatchTouchEvent(downEvent)
-    target.dispatchTouchEvent(upEvent)
-    downEvent.recycle()
-    upEvent.recycle()
 }
 
 @Composable

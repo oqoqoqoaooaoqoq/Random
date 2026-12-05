@@ -32,10 +32,6 @@
     <string name="portal_edit_url_hint">https://omnitv.ai.studio/</string>
     <string name="portal_bookmarked_toast">Saved to Studio bookmarks</string>
     <string name="portal_exit_immersive">Show Bar</string>
-    <string name="portal_cd_tv_cursor">Toggle TV remote cursor</string>
-    <string name="portal_tv_cursor_on">Cursor On</string>
-    <string name="portal_tv_cursor_off">Cursor</string>
-    <string name="portal_tv_cursor_hint">D-pad moves cursor • OK clicks • Back exits cursor</string>
 
     <!-- Channels Screen -->
     <string name="channels_hero_badge">OMNITV BROADCAST STUDIO</string>
