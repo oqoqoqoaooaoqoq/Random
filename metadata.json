@@ -1,0 +1,8 @@
+{
+  "name": "OmniTV",
+  "description": "Mobile companion and stream studio for OmniTV (https://omnitv.ai.studio/), featuring an integrated web portal, adaptive Media3 stream player, and saved channels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
