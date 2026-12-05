@@ -76,6 +76,7 @@ import com.example.R
 import com.example.data.StreamChannel
 import com.example.ui.OmniTvUiState
 import com.example.ui.components.NamedUrlInputDialog
+import com.example.ui.components.tvFocusableCard
 import com.example.ui.theme.LiveEmerald
 
 @Composable
@@ -238,6 +239,8 @@ fun ChannelsScreen(
                                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                             )
                                             useController = true
+                                            isFocusable = true
+                                            isFocusableInTouchMode = true
                                             player = exoPlayer
                                         }
                                     },
@@ -490,12 +493,6 @@ private fun StreamChannelCard(
     onClick: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
-
     Surface(
         color = if (isSelected) {
             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -507,8 +504,11 @@ private fun StreamChannelCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .border(1.dp, borderColor, MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .tvFocusableCard(
+                shape = MaterialTheme.shapes.medium,
+                isSelected = isSelected,
+                onClick = onClick,
+            )
             .testTag("stream_card_${channel.id}"),
     ) {
         Row(

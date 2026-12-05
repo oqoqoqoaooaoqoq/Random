@@ -55,6 +55,7 @@ import com.example.data.ThemeMode
 import com.example.ui.OmniTvUiState
 import com.example.ui.components.NamedUrlInputDialog
 import com.example.ui.components.UrlInputDialog
+import com.example.ui.components.tvFocusableCard
 
 @Composable
 fun StudioScreen(
@@ -159,8 +160,11 @@ fun StudioScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
-                                .clickable { showHomeUrlDialog = true }
-                                .padding(vertical = 8.dp)
+                                .tvFocusableCard(
+                                    shape = MaterialTheme.shapes.small,
+                                    onClick = { showHomeUrlDialog = true },
+                                )
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
                                 .testTag("studio_home_url_row"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -377,16 +381,11 @@ private fun BookmarkCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .border(
-                width = 1.dp,
-                color = if (bookmark.isPinned) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
+            .tvFocusableCard(
                 shape = MaterialTheme.shapes.medium,
+                isSelected = bookmark.isPinned,
+                onClick = onClick,
             )
-            .clickable(onClick = onClick)
             .testTag("bookmark_card_${bookmark.id}"),
     ) {
         Row(
